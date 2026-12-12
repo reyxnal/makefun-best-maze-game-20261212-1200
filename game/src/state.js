@@ -1,8 +1,11 @@
-// Run state: five floors, one cartographer, a score that counts mapped cells, keys,
-// efficient steps and time — and subtracts every flood soaking and compass ping.
-import { FLOORS, PLAYER, SCORE } from './config.js';
+// Run state: twelve campaign floors in three worlds (or endless seeded depths, or a
+// three-floor daily chain), one cartographer, wardens on patrol, and a score that
+// counts mapped cells, keys, Sun Shards, oil, efficient steps and time — and
+// subtracts every soaking, warden catch and compass ping.
+import { CAMPAIGN_FLOORS, DAILY_FLOORS, PLAYER, SCORE, floorSpec } from './config.js';
 import { cellKey, generateMaze } from './maze.js';
 import { floodDistanceMap, floodReach } from './flood.js';
+import { spawnWardens } from './wardens.js';
 
 export function formatClock(totalSeconds) {
   const whole = Math.max(0, Math.floor(totalSeconds));
@@ -11,10 +14,15 @@ export function formatClock(totalSeconds) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-export function createRun(baseSeed) {
+// runKind: 'campaign' (12 floors), 'endless' (seeded depths forever), 'daily'
+// (3 floors seeded by the date). The menu picks; URL params can preselect.
+export function createRun(baseSeed, runKind = 'campaign', startInMenu = false) {
   const state = {
     baseSeed,
-    mode: 'playing', // playing | paused | help | floor-clear | finished | drowned
+    runKind,
+    totalFloors: runKind === 'campaign' ? CAMPAIGN_FLOORS
+      : runKind === 'daily' ? DAILY_FLOORS : Infinity,
+    mode: startInMenu ? 'menu' : 'playing',
     floorIndex: 0,
     runSeconds: 0,
     floorSeconds: 0,
@@ -24,14 +32,18 @@ export function createRun(baseSeed) {
     bankedScore: 0,
     penaltyScore: 0,
     keysCollected: 0,
+    shardsCollected: 0,
+    oilCollected: 0,
     bridgesUsed: 0,
     floodHits: 0,
+    wardenCatches: 0,
     selectedTool: 'bridge',
     banner: '',
     bannerUntil: 0,
     muted: false,
     shotPose: null,
     floorResults: [],
+    invulnerableUntil: 0,
   };
   startFloor(state, 0);
   state.banner = 'Map the archive and reach the gold exit before the flood does';
@@ -39,8 +51,19 @@ export function createRun(baseSeed) {
   return state;
 }
 
+// Daily floors borrow mid/late campaign depths so the date seed still bites.
+export function specForFloor(state, floorIndex) {
+  if (state.runKind === 'daily') return floorSpec([3, 6, 9][Math.min(floorIndex, 2)]);
+  return floorSpec(floorIndex);
+}
+
+export function floorLabel(state) {
+  if (state.runKind === 'endless') return `${state.floorIndex + 1}/∞`;
+  return `${state.floorIndex + 1}/${state.totalFloors}`;
+}
+
 export function startFloor(state, floorIndex) {
-  const spec = FLOORS[floorIndex];
+  const spec = specForFloor(state, floorIndex);
   state.floorIndex = floorIndex;
   state.floorSpec = spec;
   state.maze = generateMaze(spec, state.baseSeed + floorIndex * 7919);
@@ -61,10 +84,13 @@ export function startFloor(state, floorIndex) {
   state.inkTrail = new Set();
   state.bridges = new Set();
   state.chalkMarks = new Map();
-  state.hasKey = false;
-  state.keyTaken = false;
-  state.gateOpen = false;
+  state.keysHeld = 0;
+  state.keysTaken = new Set();
+  state.openGates = new Set();
   state.gateOpenedAt = -99;
+  state.shardsTaken = new Set();
+  state.oilTaken = new Set();
+  state.lanternBonus = 0;
   state.planks = spec.planks;
   state.chalk = spec.chalk;
   state.compass = spec.compass;
@@ -72,16 +98,22 @@ export function startFloor(state, floorIndex) {
   state.compassUntil = 0;
   state.floorSeconds = 0;
   state.floorSteps = 0;
-  state.floodDist = floodDistanceMap(state.maze, false);
+  state.floodDist = floodDistanceMap(state.maze, state.openGates);
   state.floodLevel = floodReach(spec, 0);
   state.moveQueue = [];
   state.heldDirection = null;
+  spawnWardens(state);
   exploreAroundPlayer(state);
+}
+
+export function exploreRadius(state) {
+  const fogPenalty = state.floorSpec.modifier.id === 'fog' ? 1 : 0;
+  return Math.max(2, PLAYER.exploreRadius - fogPenalty + state.lanternBonus);
 }
 
 export function exploreAroundPlayer(state) {
   const { cellX, cellY } = state.player;
-  const radius = PLAYER.exploreRadius;
+  const radius = exploreRadius(state);
   for (let y = cellY - radius; y <= cellY + radius; y += 1) {
     for (let x = cellX - radius; x <= cellX + radius; x += 1) {
       if (x < 0 || y < 0 || x >= state.maze.cols || y >= state.maze.rows) continue;
@@ -101,17 +133,20 @@ export function mappedFraction(state) {
 
 export function currentScore(state) {
   const mappedCells = Math.round(mappedFraction(state) * state.maze.openCells.length);
-  const live = mappedCells * SCORE.perMappedCell + (state.hasKey || state.keyTaken ? 0 : 0);
-  return Math.max(0, state.bankedScore + live - state.penaltyScore);
+  return Math.max(0, state.bankedScore + mappedCells * SCORE.perMappedCell - state.penaltyScore);
 }
 
-// Bank a cleared floor: clear bonus, time under par, steps near the optimal route.
+// Bank a cleared floor: clear bonus, time under par, steps near the optimal route,
+// keys turned, shards and oil gathered on this floor.
 export function bankFloorScore(state) {
   const mappedCells = Math.round(mappedFraction(state) * state.maze.openCells.length);
-  const timeBonus = Math.max(0, Math.round(SCORE.parSecondsPerFloor[state.floorIndex] - state.floorSeconds)) * SCORE.timeBonusPerSecond;
+  const timeBonus = Math.max(0, Math.round(state.floorSpec.parSeconds - state.floorSeconds)) * SCORE.timeBonusPerSecond;
   const stepBonus = Math.max(0, state.maze.optimalSteps * 2 - state.floorSteps) * SCORE.efficientStepBonus;
+  const shardValue = SCORE.shard * (state.floorSpec.modifier.id === 'fog' ? 2 : 1);
   const floorTotal = mappedCells * SCORE.perMappedCell + SCORE.floorClear + timeBonus + stepBonus
-    + (state.keyTaken ? SCORE.key : 0);
+    + state.keysTaken.size * SCORE.key
+    + state.shardsTaken.size * shardValue
+    + state.oilTaken.size * SCORE.oil;
   state.bankedScore += floorTotal;
   state.floorResults.push({
     floor: state.floorIndex + 1,
@@ -119,6 +154,7 @@ export function bankFloorScore(state) {
     seconds: Math.round(state.floorSeconds),
     steps: state.floorSteps,
     mappedPercent: Math.round(mappedFraction(state) * 100),
+    shards: state.shardsTaken.size,
     score: floorTotal,
   });
   return floorTotal;
@@ -126,9 +162,16 @@ export function bankFloorScore(state) {
 
 export function runGrade(state) {
   const score = currentScore(state);
-  if (score >= 5200) return 'S — Master Cartographer';
-  if (score >= 4200) return 'A — Floodline Surveyor';
-  if (score >= 3200) return 'B — Archive Mapper';
-  if (score >= 2200) return 'C — Damp Apprentice';
+  if (state.runKind === 'endless') {
+    if (state.floorIndex >= 11) return 'S — Master Cartographer';
+    if (state.floorIndex >= 8) return 'A — Floodline Surveyor';
+    if (state.floorIndex >= 5) return 'B — Archive Mapper';
+    return 'C — Damp Apprentice';
+  }
+  const perFloor = state.totalFloors === DAILY_FLOORS ? 1150 : 1080;
+  if (score >= perFloor * state.totalFloors) return 'S — Master Cartographer';
+  if (score >= perFloor * state.totalFloors * 0.78) return 'A — Floodline Surveyor';
+  if (score >= perFloor * state.totalFloors * 0.58) return 'B — Archive Mapper';
+  if (score >= perFloor * state.totalFloors * 0.38) return 'C — Damp Apprentice';
   return 'D — Soggy Scribbler';
 }

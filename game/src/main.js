@@ -1,23 +1,32 @@
 // Floodline Cartographer entry point: wires state, input, sound and rendering into the
-// game loop — smooth cell steps, click-to-pathfind, flood pressure, tools, five floors.
-import { DIRECTIONS, FLOORS, PLAYER, VIEW } from './config.js';
-import { bfsPath, cellKey, isWall } from './maze.js';
+// game loop — smooth cell steps, click-to-pathfind, flood pressure, hunting wardens,
+// tools, and twelve campaign floors (or endless / daily seeded surveys).
+import { DIRECTIONS, PLAYER, SCORE, VIEW } from './config.js';
+import { bfsPath, cellKey, gateAt, isWall } from './maze.js';
+import { resetWardensToSpawn, updateWardens, WARDEN_TYPES } from './wardens.js';
 import { floodDistanceMap, floodGapCells, floodReach, isFlooded } from './flood.js';
 import { bankFloorScore, createRun, exploreAroundPlayer, startFloor } from './state.js';
 import { cycleTool, layBridge, selectTool, useSelectedTool } from './tools.js';
 import { SoundEngine } from './audio.js';
 import { attachInput } from './input.js';
-import { drawGame, stagePointToCell } from './render.js';
+import { drawGame, MENU_BUTTONS, stagePointToCell } from './render.js';
 import { applyShotPose } from './shots.js';
 
 const canvas = document.getElementById('game');
 const statusLine = document.getElementById('status');
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(window.location.search);
-const baseSeed = Number(params.get('seed')) || 20261212;
 const shotPose = params.get('shot');
+const requestedMode = params.get('mode');
+const dailySeed = (() => {
+  const now = new Date();
+  return now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+})();
+let baseSeed = Number(params.get('seed')) || 20261212;
+let runKind = ['campaign', 'endless', 'daily'].includes(requestedMode) ? requestedMode : 'campaign';
+if (runKind === 'daily' && !params.get('seed')) baseSeed = dailySeed;
 
-let state = createRun(baseSeed);
+let state = createRun(baseSeed, runKind, !shotPose && !requestedMode);
 if (shotPose) applyShotPose(state, shotPose);
 const sound = new SoundEngine();
 
@@ -29,10 +38,15 @@ function directionVector(name) {
   return DIRECTIONS.find((dir) => dir.name === name);
 }
 
-function canEnter(x, y) {
+function canEnter(x, y, directionName) {
   if (x < 0 || y < 0 || x >= state.maze.cols || y >= state.maze.rows) return false;
+  // One-way sluices: downstream only, for the cartographer as for the water.
+  const sluiceHere = state.maze.sluices.get(cellKey(state.player.cellX, state.player.cellY));
+  if (sluiceHere && sluiceHere !== directionName) return false;
+  const sluiceThere = state.maze.sluices.get(cellKey(x, y));
+  if (sluiceThere && sluiceThere !== directionName) return false;
   if (!state.maze.walls[y][x]) return true;
-  return state.gateOpen && state.maze.gate && state.maze.gate.x === x && state.maze.gate.y === y;
+  return gateAt(state.maze, x, y) !== null && state.openGates.has(cellKey(x, y));
 }
 
 function tryStep(directionName) {
@@ -41,25 +55,32 @@ function tryStep(directionName) {
   state.player.facing = directionName;
   const tx = state.player.cellX + dir.dx;
   const ty = state.player.cellY + dir.dy;
-  // The locked shortcut gate: brass key turns, bars swing, flood map redraws through it.
-  if (state.maze.gate && tx === state.maze.gate.x && ty === state.maze.gate.y && !state.gateOpen) {
-    if (state.hasKey) {
-      state.gateOpen = true;
-      state.hasKey = false;
+  // A locked shortcut gate: brass key turns, bars swing, flood map redraws through it.
+  if (gateAt(state.maze, tx, ty) && !state.openGates.has(cellKey(tx, ty))) {
+    if (state.keysHeld > 0) {
+      state.openGates.add(cellKey(tx, ty));
+      state.keysHeld -= 1;
       state.gateOpenedAt = state.runSeconds;
-      state.floodDist = floodDistanceMap(state.maze, true); // water pours through too
-      state.banner = 'SHORTCUT UNLOCKED — the brass gate swings open';
+      state.floodDist = floodDistanceMap(state.maze, state.openGates); // water pours through too
+      const which = state.openGates.size >= state.maze.gates.length ? 'ALL GATES OPEN' : 'SHORTCUT UNLOCKED';
+      state.banner = `${which} — the brass gate swings open`;
       state.bannerUntil = state.runSeconds + 3;
       sound.gate();
       announce('Shortcut gate unlocked');
       return tryStep(directionName);
     }
-    state.banner = 'Locked shortcut — find the brass KEY first';
+    state.banner = 'Locked shortcut — find a brass KEY first';
     state.bannerUntil = state.runSeconds + 2.4;
     sound.bump();
     return false;
   }
-  if (!canEnter(tx, ty)) {
+  if (!canEnter(tx, ty, directionName)) {
+    const sluice = state.maze.sluices.get(cellKey(tx, ty))
+      || state.maze.sluices.get(cellKey(state.player.cellX, state.player.cellY));
+    if (sluice && sluice !== directionName) {
+      state.banner = 'One-way sluice — downstream only';
+      state.bannerUntil = state.runSeconds + 2.0;
+    }
     sound.bump();
     return false;
   }
@@ -86,14 +107,39 @@ function tryStep(directionName) {
 function onArriveCell() {
   exploreAroundPlayer(state);
   const { cellX, cellY } = state.player;
-  if (!state.keyTaken && cellX === state.maze.keyCell.x && cellY === state.maze.keyCell.y) {
-    state.keyTaken = true;
-    state.hasKey = true;
+  const here = cellKey(cellX, cellY);
+  if (!state.keysTaken.has(here)
+    && state.maze.keyCells.some((c) => c.x === cellX && c.y === cellY)) {
+    state.keysTaken.add(here);
+    state.keysHeld += 1;
     state.keysCollected += 1;
-    state.banner = 'BRASS KEY taken — the locked shortcut gate will open';
+    state.banner = `BRASS KEY taken (${state.keysHeld} in hand) — a locked gate will open`;
     state.bannerUntil = state.runSeconds + 3;
     sound.key();
     announce('Brass key collected');
+  }
+  if (!state.shardsTaken.has(here)
+    && state.maze.shardCells.some((c) => c.x === cellX && c.y === cellY)) {
+    state.shardsTaken.add(here);
+    state.shardsCollected += 1;
+    state.floorSeconds = Math.max(0, state.floorSeconds - SCORE.shardTimeRefundSeconds);
+    const value = SCORE.shard * (state.floorSpec.modifier.id === 'fog' ? 2 : 1);
+    state.banner = `◆ SUN SHARD ${state.shardsTaken.size}/3 — +${value} score, -${SCORE.shardTimeRefundSeconds}s`;
+    state.bannerUntil = state.runSeconds + 2.6;
+    sound.shard();
+    announce('Sun shard collected');
+  }
+  if (!state.oilTaken.has(here)
+    && state.maze.oilCells.some((c) => c.x === cellX && c.y === cellY)) {
+    state.oilTaken.add(here);
+    state.oilCollected += 1;
+    state.lanternBonus = Math.min(2, state.lanternBonus + 1);
+    state.compass += 1;
+    exploreAroundPlayer(state);
+    state.banner = 'Lantern oil — survey radius wider, compass +1';
+    state.bannerUntil = state.runSeconds + 2.6;
+    sound.oil();
+    announce('Lantern oil collected');
   }
   if (!isFlooded(state, cellX, cellY) && floodGapCells(state) > 3) {
     state.safeCell = { x: cellX, y: cellY };
@@ -109,7 +155,7 @@ function clearFloor() {
   const floorScore = bankFloorScore(state);
   state.moveQueue = [];
   state.heldDirection = null;
-  if (state.floorIndex >= FLOORS.length - 1) {
+  if (state.floorIndex >= state.totalFloors - 1) {
     state.mode = 'finished';
     sound.finish();
     announce('Archive mapped. Run finished.');
@@ -124,15 +170,15 @@ function nextFloor() {
   if (state.mode !== 'floor-clear') return;
   startFloor(state, state.floorIndex + 1);
   state.mode = 'playing';
-  state.banner = `Floor ${state.floorIndex + 1} — ${state.floorSpec.name}: bigger archive, faster water`;
+  const wardenCount = state.wardens.length;
+  state.banner = `Floor ${state.floorIndex + 1} — ${state.floorSpec.name}: ${state.floorSpec.modifier.label}`
+    + (wardenCount > 0 ? `, ${wardenCount} warden${wardenCount > 1 ? 's' : ''} hunting` : '');
   state.bannerUntil = state.runSeconds + 3.6;
   announce(state.banner);
 }
 
-function floodSoaking() {
-  if (state.runSeconds < (state.invulnerableUntil || 0)) return;
+function loseHeartAndRespawn(bannerText) {
   state.hearts -= 1;
-  state.floodHits += 1;
   state.runSeconds += PLAYER.floodTimePenaltySeconds;
   state.floorSeconds += PLAYER.floodTimePenaltySeconds;
   state.penaltyScore += PLAYER.floodScorePenalty;
@@ -167,21 +213,38 @@ function floodSoaking() {
   state.player.moving = false;
   state.player.stepProgress = 1;
   exploreAroundPlayer(state);
-  state.banner = `SOAKED! -1 heart, +${PLAYER.floodTimePenaltySeconds}s, -${PLAYER.floodScorePenalty} score — back to dry ground`;
+  resetWardensToSpawn(state);
+  state.banner = bannerText;
   state.bannerUntil = state.runSeconds + 3.4;
   announce(state.banner);
 }
 
+function floodSoaking() {
+  if (state.runSeconds < (state.invulnerableUntil || 0)) return;
+  state.floodHits += 1;
+  loseHeartAndRespawn(
+    `SOAKED! -1 heart, +${PLAYER.floodTimePenaltySeconds}s, -${PLAYER.floodScorePenalty} score — back to dry ground`,
+  );
+}
+
+function wardenCaught(warden) {
+  state.wardenCatches += 1;
+  sound.hurt();
+  loseHeartAndRespawn(
+    `CAUGHT by the ${WARDEN_TYPES[warden.type].label}! -1 heart, +${PLAYER.catchTimePenaltySeconds}s, -${PLAYER.catchScorePenalty} score`,
+  );
+}
+
 function queuePathTo(cell) {
   if (!cell || state.mode !== 'playing') return;
-  if (isWall(state.maze, cell.x, cell.y)
-    && !(state.maze.gate && cell.x === state.maze.gate.x && cell.y === state.maze.gate.y)) return;
+  if (isWall(state.maze, cell.x, cell.y) && !gateAt(state.maze, cell.x, cell.y)) return;
   const path = bfsPath(
     state.maze,
     { x: state.player.cellX, y: state.player.cellY },
     cell,
-    state.gateOpen || state.hasKey,
+    state.keysHeld > 0 ? true : state.openGates,
     (x, y) => isFlooded(state, x, y) && state.planks <= 0,
+    true,
   );
   if (!path || path.length < 2) return;
   state.moveQueue = path.slice(1);
@@ -227,6 +290,20 @@ function update(dt) {
     if (!state.player.moving && isFlooded(state, state.player.cellX, state.player.cellY)) {
       floodSoaking();
     }
+    updateWardens(state, dt, {
+      onCatch: wardenCaught,
+      onBell: () => {
+        sound.bell();
+        state.banner = '🔔 The Bell Warden has seen you — run!';
+        state.bannerUntil = state.runSeconds + 2.6;
+        announce('Bell Warden spotted you');
+      },
+      onSpot: (warden) => {
+        sound.spot();
+        state.banner = `The ${WARDEN_TYPES[warden.type].label} has your scent — break its line of sight`;
+        state.bannerUntil = state.runSeconds + 2.4;
+      },
+    });
   }
   updateMovement(dt);
 }
@@ -256,14 +333,31 @@ requestAnimationFrame(frame);
 
 function restartRun() {
   const muted = state.muted;
-  state = createRun(baseSeed);
+  state = createRun(baseSeed, runKind, false);
   state.muted = muted;
   announce('New survey run started');
+}
+
+function chooseMode(kind) {
+  runKind = kind;
+  if (kind === 'daily' && !params.get('seed')) baseSeed = dailySeed;
+  else if (!params.get('seed')) baseSeed = 20261212;
+  const muted = state.muted;
+  state = createRun(baseSeed, runKind, false);
+  state.muted = muted;
+  state.banner = kind === 'campaign'
+    ? 'Campaign — 12 floors, 3 worlds. Map them all.'
+    : kind === 'endless'
+      ? `Endless Survey seed ${baseSeed} — how deep can you map?`
+      : `Daily Survey ${dailySeed} — three floors, same maze for everyone`;
+  state.bannerUntil = state.runSeconds + 3.6;
+  announce(state.banner);
 }
 
 attachInput(canvas, {
   anyGesture: () => sound.ensureStarted(),
   directionPressed: (direction) => {
+    if (state.mode === 'menu') { chooseMode('campaign'); return; }
     if (state.mode === 'floor-clear') { nextFloor(); return; }
     state.moveQueue = [];
     state.heldDirection = direction;
@@ -304,8 +398,21 @@ attachInput(canvas, {
     if (state.mode === 'playing') state.mode = 'help';
     else if (state.mode === 'help') state.mode = 'playing';
   },
-  confirm: () => nextFloor(),
+  confirm: () => {
+    if (state.mode === 'menu') chooseMode('campaign');
+    else nextFloor();
+  },
+  modeChosen: (kind) => {
+    if (state.mode === 'menu' || state.mode === 'finished' || state.mode === 'drowned') chooseMode(kind);
+  },
   stageClicked: (px, py) => {
+    if (state.mode === 'menu') {
+      const button = MENU_BUTTONS.find(
+        (b) => px >= b.x && px <= b.x + b.width && py >= b.y && py <= b.y + b.height,
+      );
+      if (button) chooseMode(button.kind);
+      return;
+    }
     if (state.mode === 'floor-clear') { nextFloor(); return; }
     const cell = stagePointToCell(state, px, py);
     if (cell) queuePathTo(cell);
@@ -319,6 +426,8 @@ window.__floodline = {
   queuePathTo,
   nextFloor,
   restartRun,
+  chooseMode,
+  startFloor: (index) => { startFloor(state, index); state.mode = 'playing'; },
   cellKey,
 };
 announce('Floodline Cartographer: map the archive before the flood does');

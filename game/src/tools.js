@@ -61,9 +61,10 @@ export function pingCompass(state) {
     state.maze,
     { x: state.player.cellX, y: state.player.cellY },
     state.maze.exit,
-    state.gateOpen,
+    state.openGates,
     (x, y) => isFlooded(state, x, y),
-  ) || bfsPath(state.maze, { x: state.player.cellX, y: state.player.cellY }, state.maze.exit, state.gateOpen);
+    true,
+  ) || bfsPath(state.maze, { x: state.player.cellX, y: state.player.cellY }, state.maze.exit, state.openGates, null, true);
   if (!path) return false;
   state.compassPath = path;
   state.compassUntil = state.runSeconds + 4.5;

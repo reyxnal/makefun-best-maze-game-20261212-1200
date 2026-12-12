@@ -31,6 +31,9 @@ export function attachInput(canvas, handlers) {
     else if (event.code === 'KeyM') handlers.muteToggled();
     else if (event.code === 'KeyH') handlers.helpToggled();
     else if (event.code === 'Enter') handlers.confirm();
+    else if (event.code === 'KeyC') handlers.modeChosen('campaign');
+    else if (event.code === 'KeyN') handlers.modeChosen('endless');
+    else if (event.code === 'KeyY') handlers.modeChosen('daily');
   });
   window.addEventListener('keyup', (event) => {
     const direction = KEY_DIRECTIONS[event.code];

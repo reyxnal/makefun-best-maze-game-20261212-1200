@@ -1,18 +1,20 @@
 // Heads-up display: the run is timed and counted in numerals big enough to read on a
-// shrunken contact sheet — floor, clock, steps, mapped percent and score across the top,
-// tools and flood gauge down the side panel.
-import { FLOORS, PALETTE, PANEL, VIEW } from './config.js';
-import { currentScore, formatClock, mappedFraction } from './state.js';
+// shrunken contact sheet — floor, world, clock, steps, mapped percent and score across
+// the top; the campaign's scale, the wardens on this floor, tools and the flood gauge
+// down the side panel.
+import { PALETTE, PANEL, VIEW, WORLDS } from './config.js';
+import { currentScore, floorLabel, formatClock, mappedFraction } from './state.js';
 import { floodedFraction } from './flood.js';
+import { WARDEN_TYPES } from './wardens.js';
 import { roundRect } from './minimap.js';
 
-function hudStat(ctx, x, label, value, colour = '#ffffff') {
+function hudStat(ctx, x, label, value, colour = '#ffffff', size = 40) {
   ctx.fillStyle = 'rgba(246,236,210,0.75)';
   ctx.font = '700 14px Verdana, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(label, x, 26);
   ctx.fillStyle = colour;
-  ctx.font = '900 40px Verdana, sans-serif';
+  ctx.font = `900 ${size}px Verdana, sans-serif`;
   ctx.fillText(value, x, 68);
 }
 
@@ -28,11 +30,13 @@ export function drawTopHud(ctx, state) {
   ctx.fillText('FLOODLINE', 22, 36);
   ctx.fillStyle = PALETTE.goldBright;
   ctx.fillText('CARTOGRAPHER', 22, 66);
-  hudStat(ctx, 300, 'FLOOR', `${state.floorIndex + 1}/5`);
-  hudStat(ctx, 440, 'TIME', formatClock(state.runSeconds));
-  hudStat(ctx, 610, 'STEPS', String(state.steps));
-  hudStat(ctx, 750, 'MAPPED', `${Math.round(mappedFraction(state) * 100)}%`);
-  hudStat(ctx, 930, 'SCORE', String(currentScore(state)), PALETTE.goldBright);
+  const world = WORLDS[state.floorSpec.worldIndex];
+  hudStat(ctx, 292, 'FLOOR', floorLabel(state), '#ffffff', 38);
+  hudStat(ctx, 418, 'WORLD', `${world.numeral}/III`, PALETTE.goldBright, 34);
+  hudStat(ctx, 540, 'TIME', formatClock(state.runSeconds), '#ffffff', 38);
+  hudStat(ctx, 688, 'STEPS', String(state.steps), '#ffffff', 38);
+  hudStat(ctx, 812, 'MAPPED', `${Math.round(mappedFraction(state) * 100)}%`, '#ffffff', 38);
+  hudStat(ctx, 956, 'SCORE', String(currentScore(state)), PALETTE.goldBright, 38);
   // Hearts, top right.
   ctx.font = '30px Verdana, sans-serif';
   ctx.textAlign = 'right';
@@ -48,69 +52,101 @@ function toolRow(ctx, x, y, width, keyLabel, name, count, selected, note) {
   ctx.fillStyle = selected ? '#ffe9b0' : 'rgba(246,236,210,0.92)';
   ctx.strokeStyle = selected ? PALETTE.gold : PALETTE.parchmentEdge;
   ctx.lineWidth = selected ? 3.4 : 1.6;
-  roundRect(ctx, x, y, width, 54, 9);
+  roundRect(ctx, x, y, width, 46, 9);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '900 15px Verdana, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`[${keyLabel}] ${name}`, x + 12, y + 23);
-  ctx.font = '13px Verdana, sans-serif';
+  ctx.fillText(`[${keyLabel}] ${name}`, x + 12, y + 20);
+  ctx.font = '12.5px Verdana, sans-serif';
   ctx.fillStyle = 'rgba(18,58,61,0.8)';
-  ctx.fillText(note, x + 12, y + 43);
-  ctx.font = '900 30px Verdana, sans-serif';
+  ctx.fillText(note, x + 12, y + 38);
+  ctx.font = '900 28px Verdana, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillStyle = count > 0 ? PALETTE.ink : PALETTE.danger;
-  ctx.fillText(`×${count}`, x + width - 12, y + 38);
+  ctx.fillText(`×${count}`, x + width - 12, y + 33);
   ctx.restore();
+}
+
+function panelBox(ctx, x, y, width, height, fill = PALETTE.parchment) {
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = PALETTE.parchmentEdge;
+  ctx.lineWidth = 2;
+  roundRect(ctx, x, y, width, height, 10);
+  ctx.fill();
+  ctx.stroke();
 }
 
 export function drawSidePanel(ctx, state) {
   const x = PANEL.x;
   const width = PANEL.width;
+  const spec = state.floorSpec;
+  const world = WORLDS[spec.worldIndex];
   ctx.save();
-  // Floor name and objective.
-  ctx.fillStyle = PALETTE.parchment;
-  ctx.strokeStyle = PALETTE.parchmentEdge;
-  ctx.lineWidth = 2;
-  roundRect(ctx, x, 96, width, 66, 10);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.ink;
-  ctx.font = '900 21px Georgia, serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`Floor ${state.floorIndex + 1} — ${state.floorSpec.name}`, x + 14, 124);
-  ctx.font = '15px Verdana, sans-serif';
-  ctx.fillText(state.gateOpen ? 'Shortcut open — dash for the gold EXIT' : state.hasKey ? 'Key in hand: open the brass shortcut' : 'Reach the gold EXIT — grab the KEY en route', x + 14, 148);
-
-  toolRow(ctx, x, 392, width, '1', 'BRIDGE PLANK', state.planks, state.selectedTool === 'bridge', 'Step into flood water to lay it');
-  toolRow(ctx, x, 452, width, '2', 'CHALK MARK', state.chalk, state.selectedTool === 'chalk', 'E marks this junction with an arrow');
-  toolRow(ctx, x, 512, width, '3', 'COMPASS PING', state.compass, state.selectedTool === 'compass', 'E inks the exit route (-40 score)');
-
-  // Key status and flood gauge: how much of this floor the water already owns.
-  ctx.fillStyle = state.hasKey ? '#ffe9b0' : 'rgba(246,236,210,0.92)';
-  ctx.strokeStyle = PALETTE.parchmentEdge;
-  roundRect(ctx, x, 572, width, 44, 9);
-  ctx.fill();
-  ctx.stroke();
+  // Floor, world and this floor's modifier.
+  panelBox(ctx, x, 96, width, 58);
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = '900 18px Verdana, sans-serif';
-  ctx.fillText(state.hasKey ? 'BRASS KEY in hand — gate will open' : state.keyTaken ? 'Key spent on the shortcut gate' : 'Brass KEY still hidden in the stacks', x + 14, 601);
+  ctx.font = '900 20px Georgia, serif';
+  ctx.fillText(`Floor ${state.floorIndex + 1} — ${spec.name}`, x + 14, 122);
+  ctx.font = '700 14.5px Verdana, sans-serif';
+  ctx.fillText(`World ${world.numeral} · ${spec.modifier.label}: ${spec.modifier.note}`, x + 14, 144);
 
-  const floodPct = Math.round(floodedFraction(state) * 100);
-  ctx.fillStyle = 'rgba(246,236,210,0.92)';
-  roundRect(ctx, x, 624, width, 72, 9);
-  ctx.fill();
-  ctx.stroke();
+  // The campaign's scale, in numerals that survive a shrunken contact sheet.
+  panelBox(ctx, x, 158, width, 42, '#ffe9b0');
   ctx.fillStyle = PALETTE.ink;
+  ctx.font = '900 17.5px Verdana, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('12 FLOORS · 3 WORLDS · 36 SHARDS', x + width / 2, 177);
+  ctx.font = '900 15px Verdana, sans-serif';
+  ctx.fillText('3 WARDEN TYPES · ENDLESS SEEDS', x + width / 2, 195);
+  ctx.textAlign = 'left';
+
+  // Wardens hunting this floor, by name and count, plus shard/oil progress.
+  panelBox(ctx, x, 396, width, 62);
+  const counts = {};
+  for (const warden of state.wardens || []) counts[warden.type] = (counts[warden.type] || 0) + 1;
+  const wardenLine = Object.keys(counts).length === 0
+    ? 'No wardens — learn the water'
+    : Object.entries(counts)
+      .map(([type, n]) => `${WARDEN_TYPES[type].label} ×${n}`)
+      .join(' · ');
+  ctx.fillStyle = PALETTE.danger;
   ctx.font = '900 16px Verdana, sans-serif';
-  ctx.fillText(`FLOOD HAS TAKEN ${floodPct}% OF THIS FLOOR`, x + 14, 648);
+  ctx.fillText(`⚠ WARDENS ×${(state.wardens || []).length} ON THIS FLOOR`, x + 14, 420);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '700 14px Verdana, sans-serif';
+  ctx.fillText(wardenLine, x + 14, 442);
+  ctx.textAlign = 'right';
+  ctx.font = '900 17px Verdana, sans-serif';
+  ctx.fillStyle = '#b97e10';
+  ctx.fillText(`◆ ${state.shardsTaken.size}/3`, x + width - 14, 420);
+  ctx.textAlign = 'left';
+
+  toolRow(ctx, x, 462, width, '1', 'BRIDGE PLANK', state.planks, state.selectedTool === 'bridge', 'Step into flood water to lay it');
+  toolRow(ctx, x, 512, width, '2', 'CHALK MARK', state.chalk, state.selectedTool === 'chalk', 'E marks this junction with an arrow');
+  toolRow(ctx, x, 562, width, '3', 'COMPASS PING', state.compass, state.selectedTool === 'compass', 'E inks the exit route (-40 score)');
+
+  // Keys, gates and the flood gauge.
+  panelBox(ctx, x, 612, width, 84, state.keysHeld > 0 ? '#ffe9b0' : 'rgba(246,236,210,0.92)');
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '900 16.5px Verdana, sans-serif';
+  const gatesTotal = state.maze.gates.length;
+  const gatesOpen = state.openGates.size;
+  ctx.fillText(
+    `KEYS ×${state.keysHeld} · GATES ${gatesOpen}/${gatesTotal} OPEN · OIL ×${state.oilTaken.size}`,
+    x + 14, 638,
+  );
+  const floodPct = Math.round(floodedFraction(state) * 100);
+  ctx.font = '900 15px Verdana, sans-serif';
+  ctx.fillText(`FLOOD HAS TAKEN ${floodPct}% OF THIS FLOOR`, x + 14, 660);
   ctx.fillStyle = 'rgba(18,58,61,0.18)';
-  roundRect(ctx, x + 14, 658, width - 28, 20, 6);
+  roundRect(ctx, x + 14, 668, width - 28, 16, 6);
   ctx.fill();
   ctx.fillStyle = floodPct > 55 ? PALETTE.danger : PALETTE.water;
   if (floodPct > 0) {
-    roundRect(ctx, x + 14, 658, Math.max(14, (width - 28) * floodPct / 100), 20, 6);
+    roundRect(ctx, x + 14, 668, Math.max(14, (width - 28) * floodPct / 100), 16, 6);
     ctx.fill();
   }
   ctx.restore();
@@ -142,5 +178,3 @@ export function drawControlsHint(ctx) {
   ctx.fillText('WASD / arrows move · click a cell to pathfind · Q/E tools · R restart · P pause · H help · M mute', 22, 714);
   ctx.restore();
 }
-
-export { FLOORS };

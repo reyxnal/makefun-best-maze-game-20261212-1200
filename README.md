@@ -4,40 +4,64 @@
 [![make.fun rank](https://make.fun/badge/best-maze-game-20261212-1200/reyxnal/makefun-best-maze-game-20261212-1200/rank.svg)](https://make.fun/bounty/best-maze-game-20261212-1200)
 [![make.fun reward](https://make.fun/badge/best-maze-game-20261212-1200/reyxnal/makefun-best-maze-game-20261212-1200/reward.svg)](https://make.fun/bounty/best-maze-game-20261212-1200)
 
-A cartographer maps a drowning archive before the water does. Entry for the
-[make.fun "Make the best maze game" bounty](https://make.fun/bounty/best-maze-game-20261212-1200).
+A cartographer maps a drowning archive before the water — or its wardens — catch
+them. Entry for the [make.fun "Make the best maze game" bounty](https://make.fun/bounty/best-maze-game-20261212-1200).
 
 ## The game
 
-Five seeded procedural maze floors — Reading Room, Map Vault, Flooded Stacks, Sunken
-Atrium, The Drowning Archive — each bigger, with faster water and fewer planks. Flood
-water creeps in from the entrance along the corridors (breadth-first, so a wrong turn
-into a dead end costs exactly the seconds the water gains). The paper survey map inks
-itself as you walk; the run is timed and counted in big numerals: floor, clock, steps,
-mapped percent, score, hearts.
+**12 floors · 3 worlds · 36 Sun Shards · 3 warden types · endless seeds.**
 
-Tools change the route:
+- **Campaign** — twelve seeded procedural maze floors across three worlds
+  (I. The Reading Rooms, II. The Flooded Stacks, III. The Drowning Archive), each
+  bigger, with faster water, more wardens and fewer planks.
+- **Endless Survey** — any seed (`?mode=endless&seed=12345`), depths forever on the
+  same escalation curve.
+- **Daily Survey** — a three-floor chain seeded by the date; same maze for everyone.
+
+Flood water creeps in from the entrance along the corridors (breadth-first, so a wrong
+turn into a dead end costs exactly the seconds the water gains), and it obeys the
+one-way **sluice** arrows — downstream only, for the cartographer as for the water.
+The paper survey map inks itself as you walk; the run is timed and counted in big
+numerals: floor, world, clock, steps, mapped percent, score, hearts. Each floor rolls
+a **modifier** — swift tide, ink fog, warden bell, oil-rich stacks — that changes how
+it must be routed.
+
+**Wardens** hunt by readable vision cone:
+
+- **Ink Warden** — tall, slow, short sight, quill over its shoulder.
+- **Tide Warden** — broad fin crest, fast, and faster still on wet stone.
+- **Bell Warden** — round under a brass brim, walks a fixed patrol route and rings
+  its bell the moment it sees you.
+
+Spotted means chased; caught costs a heart, +10 seconds and −100 score, and respawns
+you at the last dry survey point while the wardens return to their posts.
+
+Tools and detours change the route:
 
 - **Bridge planks** — step into flooded water to lay one and stand dry.
 - **Chalk marks** — arrow a junction so the way back is never a guess.
 - **Compass ping** — inks the exit route in gold for 40 score.
-- **Brass key** — hidden in a far dead end; opens the locked shortcut gate (the water
-  pours through it too).
+- **Brass keys** — hidden in far dead ends; open the locked shortcut gates (two of
+  them on deep floors). The water pours through an opened gate too.
+- **Sun Shards** — three per floor, +150 score and −5 seconds each (double in ink fog).
+- **Lantern oil** — widens your survey radius and refills a compass ping.
 
-Getting soaked costs a heart, +10 seconds and −100 score, and respawns you at the last
-dry survey point. Score counts mapped cells, the key, floor clears, time under par and
-efficient steps. Finish all five floors for a grade from S (Master Cartographer) to D.
+Getting soaked costs a heart, +10 seconds and −100 score. Score counts mapped cells,
+keys, shards, oil, floor clears, time under par and efficient steps. Finish all
+twelve floors for a grade from S (Master Cartographer) to D.
 
 ## Controls
 
+- C / N / Y or click — Campaign / Endless Survey / Daily Survey
 - WASD / arrow keys — move (smooth grid steps, instant response)
 - Mouse click on a cell — pathfind there
 - 1 / 2 / 3 or Q + E — bridge plank, chalk mark, compass ping
 - R restart · P pause · H help · M mute
 
-Procedural WebAudio: footsteps, rising splash as the flood closes in, key chime, gate
-creak, finish arpeggio. No audio files, no network requests, no libraries — plain
-static files that run offline in a desktop browser.
+Procedural WebAudio: footsteps, rising splash as the flood closes in, a brass key
+chime, shard sparkle, the Bell Warden's ring, a gate creak, finish arpeggio. No
+audio files, no network requests, no libraries — plain static files that run offline
+in a desktop browser.
 
 ## Run it
 
@@ -52,8 +76,8 @@ Screenshot poses are deterministic: `?shot=cover|start|key|finish&seed=20261212`
 ## Layout
 
 - `game/index.html` + `game/src/` — one task per file: `config`, `random`, `maze`
-  (generation + BFS), `flood`, `tools`, `state`, `input`, `audio`, `render`, `hud`,
-  `minimap`, `shots`, `main`.
+  (generation + BFS), `flood`, `wardens` (vision cones + hunting), `tools`, `state`,
+  `input`, `audio`, `render`, `hud`, `minimap`, `shots`, `main`.
 - `main.ts` — Node hand-in program using the vendored `vendor/makefun-game.ts`.
 - `screenshots/` — four real 1280×720 Chromium captures.
 - MIT licensed (see `LICENSE`).

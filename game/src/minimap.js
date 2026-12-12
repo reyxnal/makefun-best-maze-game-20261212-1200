@@ -71,11 +71,22 @@ export function drawMinimap(ctx, state, x, y, width, height, nowSeconds) {
   const pulse = 1 + Math.sin(nowSeconds * 4) * 0.18;
   drawStar(ctx, originX + (maze.exit.x + 0.5) * cell, originY + (maze.exit.y + 0.5) * cell,
     Math.max(6, cell * 0.62) * pulse, PALETTE.gold);
-  if (!state.keyTaken && state.explored.has(cellKey(maze.keyCell.x, maze.keyCell.y))) {
-    ctx.fillStyle = '#b97e10';
+  ctx.fillStyle = '#b97e10';
+  for (const keyCell of maze.keyCells) {
+    if (state.keysTaken.has(cellKey(keyCell.x, keyCell.y))) continue;
+    if (!state.explored.has(cellKey(keyCell.x, keyCell.y))) continue;
     ctx.beginPath();
-    ctx.arc(originX + (maze.keyCell.x + 0.5) * cell, originY + (maze.keyCell.y + 0.5) * cell,
+    ctx.arc(originX + (keyCell.x + 0.5) * cell, originY + (keyCell.y + 0.5) * cell,
       Math.max(3, cell * 0.3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Wardens the survey has revealed: purple pins, so a chase is never a surprise.
+  for (const warden of state.wardens || []) {
+    if (!state.explored.has(cellKey(warden.cellX, warden.cellY))) continue;
+    ctx.fillStyle = warden.mode === 'chase' ? PALETTE.danger : '#5b3a8e';
+    ctx.beginPath();
+    ctx.arc(originX + (warden.renderX + 0.5) * cell, originY + (warden.renderY + 0.5) * cell,
+      Math.max(3.4, cell * 0.34), 0, Math.PI * 2);
     ctx.fill();
   }
   // Cartographer: red survey pin with a white ring.

@@ -81,6 +81,10 @@ export class SoundEngine {
   gate() { this.tone(140, 0.55, 'sawtooth', 0.07, 320); this.tone(523, 0.3, 'triangle', 0.1, null, 0.35); }
   compass() { this.tone(880, 0.18, 'sine', 0.1, 1320); }
   hurt() { this.tone(320, 0.4, 'sawtooth', 0.14, 90); }
+  shard() { this.tone(1568, 0.16, 'sine', 0.13); this.tone(2093, 0.22, 'sine', 0.11, null, 0.07); }
+  oil() { this.tone(660, 0.14, 'triangle', 0.11, 990); }
+  spot() { this.tone(740, 0.12, 'square', 0.07, 988); }
+  bell() { this.tone(1175, 0.5, 'sine', 0.16); this.tone(1760, 0.42, 'sine', 0.09, null, 0.02); this.tone(1175, 0.5, 'sine', 0.13, null, 0.28); }
   floorClear() { [523, 659, 784].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.13, null, i * 0.11)); }
   finish() { [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.42, 'triangle', 0.14, null, i * 0.13)); }
 }
