@@ -1,6 +1,6 @@
 // Deterministic screenshot poses: fixed seeds and staged run states, so each shot is a
-// different honest moment — the survey menu, a floor-7 warden hunt mid-run, the second
-// gate swinging open with a Bell Warden behind, and the twelve-floor summary.
+// different honest moment — the survey menu, a floor-13 warden hunt mid-run, the third
+// gate swinging open with a Mirror Warden behind, and the twenty-four-floor summary.
 import { bfsPath, cellKey } from './maze.js';
 import { exploreAroundPlayer, startFloor } from './state.js';
 
@@ -122,8 +122,8 @@ export function applyShotPose(state, pose) {
     state.banner = '';
     state.bannerUntil = 0;
   } else if (pose === 'key') {
-    // Floor 10, world III: second gate just opened, Bell Warden chasing behind.
-    startFloor(state, 9);
+    // Floor 19, world IV: third gate just opened, Mirror Warden chasing behind.
+    startFloor(state, 18);
     const gates = state.maze.gates;
     gates.forEach((gate) => state.openGates.add(cellKey(gate.x, gate.y)));
     state.maze.keyCells.forEach((cell) => state.keysTaken.add(cellKey(cell.x, cell.y)));
@@ -145,53 +145,55 @@ export function applyShotPose(state, pose) {
     layStagedBridge(state, route, route.length - 1);
     stageChalk(state, route, route.length - 1);
     stagePickups(state, 2, 1);
-    const bellIndex = state.wardens.findIndex((w) => w.type === 'bell');
-    stageWardens(state, route, route.length - 1, [-16, 10, -7, 18, -24], bellIndex);
-    state.runSeconds = 642;
-    state.steps = 1187;
-    state.bankedScore = 8940;
-    state.banner = 'SECOND GATE OPEN — the Bell Warden is right behind you';
+    const mirrorIndex = state.wardens.findIndex((w) => w.type === 'mirror');
+    stageWardens(state, route, route.length - 1, [-16, 10, -7, 18, -24, 26], mirrorIndex);
+    state.runSeconds = 1184;
+    state.steps = 2210;
+    state.bankedScore = 17840;
+    state.shardsCollected = 52;
+    state.banner = 'THIRD GATE OPEN — the Mirror Warden steps as you step';
     state.bannerUntil = 9999;
   } else if (pose === 'finish') {
-    startFloor(state, 11);
+    startFloor(state, 23);
     const { route } = walkRoute(state, 1);
     placePlayer(state, state.maze.exit, 'east');
     for (const cell of state.maze.openCells) state.explored.add(cellKey(cell.x, cell.y));
     state.maze.keyCells.forEach((cell) => state.keysTaken.add(cellKey(cell.x, cell.y)));
     state.maze.gates.forEach((gate) => state.openGates.add(cellKey(gate.x, gate.y)));
     stagePickups(state, 3, 2);
-    state.shardsCollected = 31;
-    state.keysCollected = 19;
+    state.shardsCollected = 68;
+    state.keysCollected = 41;
     state.wardenCatches = 2;
     state.floodLevel = Math.floor(route.length * 0.62);
     state.floorSeconds = state.floorSpec.floodGraceSeconds
       + state.floodLevel / state.floorSpec.floodCellsPerSecond;
-    state.runSeconds = 1248;
-    state.steps = 2431;
+    state.runSeconds = 2416;
+    state.steps = 4720;
     state.hearts = 2;
-    state.bankedScore = 12680;
+    state.bankedScore = 29200;
     state.penaltyScore = 340;
     const names = [
-      'Reading Room', 'Map Vault', 'Ink Cellar', 'Chart Gallery',
-      'Flooded Stacks', 'Sunken Atrium', 'Tidebound Annex', 'Bell Shaft',
-      'Drowned Cloister', 'Sluice Warren', 'The Deep Stacks', 'The Drowning Archive',
+      'Reading Room', 'Map Vault', 'Ink Cellar', 'Chart Gallery', 'Index Rotunda', 'Paper Vault',
+      'Flooded Stacks', 'Sunken Atrium', 'Tidebound Annex', 'Bell Shaft', 'Sluice Gallery', 'Chart Crypt',
+      'Drowned Cloister', 'Sluice Warren', 'The Deep Stacks', 'Mirror Gallery', 'Ink Observatory', 'The Drowning Archive',
+      'Bell Deep', 'Sunken Observatory', 'Mirror Vault', 'Tide Engine', 'The Last Index', 'The Bell Below the Archive',
     ];
     state.floorResults = names.map((name, i) => ({
       floor: i + 1,
       name,
-      seconds: 52 + i * 11,
-      steps: 118 + i * 23,
+      seconds: 52 + i * 7,
+      steps: 118 + i * 13,
       mappedPercent: 58 + ((i * 7) % 38),
       shards: i % 4 === 3 ? 2 : 3,
-      score: 760 + i * 64,
+      score: 760 + i * 38,
     }));
     state.mode = 'finished';
     state.banner = '';
     state.bannerUntil = 0;
   } else {
-    // Cover: floor 7 of 12, world II — flood at the heels, three wardens hunting,
-    // plank laid, compass route inked, shards waiting, EXIT ahead.
-    startFloor(state, 6);
+    // Cover: floor 13 of 24, world III — flood at the heels, five wardens hunting
+    // (Mirror among them), plank laid, compass route inked, EXIT ahead.
+    startFloor(state, 12);
     const fullRoute = bfsPath(state.maze, state.maze.start, state.maze.exit, state.openGates, null, true);
     let coverFraction = 0.5;
     for (let i = Math.floor(fullRoute.length * 0.46); i < fullRoute.length * 0.74; i += 1) {
@@ -206,14 +208,15 @@ export function applyShotPose(state, pose) {
     layStagedBridge(state, route, upto);
     stageChalk(state, route, upto);
     stagePickups(state, 1, 1);
-    stageWardens(state, route, upto, [9, -14, 17]);
+    stageWardens(state, route, upto, [9, -14, 17, -22, 26]);
     state.compassPath = route.slice(upto);
     state.compassUntil = 9999;
     state.compass = 1;
-    state.runSeconds = 486;
-    state.steps = 794;
-    state.bankedScore = 6120;
-    state.banner = 'Wardens hunt the stacks — plank laid, compass inked, EXIT ahead';
+    state.runSeconds = 912;
+    state.steps = 1548;
+    state.bankedScore = 12480;
+    state.shardsCollected = 34;
+    state.banner = 'Five wardens hunt floor 13 — plank laid, compass inked, EXIT ahead';
     state.bannerUntil = 9999;
   }
   return state;

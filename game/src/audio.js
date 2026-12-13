@@ -80,6 +80,7 @@ export class SoundEngine {
   key() { this.tone(1180, 0.16, 'sine', 0.14); this.tone(1760, 0.24, 'sine', 0.12, null, 0.09); }
   gate() { this.tone(140, 0.55, 'sawtooth', 0.07, 320); this.tone(523, 0.3, 'triangle', 0.1, null, 0.35); }
   compass() { this.tone(880, 0.18, 'sine', 0.1, 1320); }
+  tideBell() { this.tone(784, 0.6, 'sine', 0.16); this.tone(587, 0.7, 'sine', 0.13, null, 0.16); this.tone(392, 0.8, 'triangle', 0.1, null, 0.34); }
   hurt() { this.tone(320, 0.4, 'sawtooth', 0.14, 90); }
   shard() { this.tone(1568, 0.16, 'sine', 0.13); this.tone(2093, 0.22, 'sine', 0.11, null, 0.07); }
   oil() { this.tone(660, 0.14, 'triangle', 0.11, 990); }

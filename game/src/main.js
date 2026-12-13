@@ -1,6 +1,6 @@
 // Floodline Cartographer entry point: wires state, input, sound and rendering into the
 // game loop — smooth cell steps, click-to-pathfind, flood pressure, hunting wardens,
-// tools, and twelve campaign floors (or endless / daily seeded surveys).
+// tools, and twenty-four campaign floors (or endless / daily seeded surveys).
 import { DIRECTIONS, PLAYER, SCORE, VIEW } from './config.js';
 import { bfsPath, cellKey, gateAt, isWall } from './maze.js';
 import { resetWardensToSpawn, updateWardens, WARDEN_TYPES } from './wardens.js';
@@ -38,13 +38,20 @@ function directionVector(name) {
   return DIRECTIONS.find((dir) => dir.name === name);
 }
 
+function sluicesDirected() {
+  return state.floorSpec.modifier.id !== 'frozen';
+}
+
 function canEnter(x, y, directionName) {
   if (x < 0 || y < 0 || x >= state.maze.cols || y >= state.maze.rows) return false;
-  // One-way sluices: downstream only, for the cartographer as for the water.
-  const sluiceHere = state.maze.sluices.get(cellKey(state.player.cellX, state.player.cellY));
-  if (sluiceHere && sluiceHere !== directionName) return false;
-  const sluiceThere = state.maze.sluices.get(cellKey(x, y));
-  if (sluiceThere && sluiceThere !== directionName) return false;
+  // One-way sluices: downstream only, for the cartographer as for the water —
+  // unless the Frozen sluices rule has frozen every arrow open.
+  if (sluicesDirected()) {
+    const sluiceHere = state.maze.sluices.get(cellKey(state.player.cellX, state.player.cellY));
+    if (sluiceHere && sluiceHere !== directionName) return false;
+    const sluiceThere = state.maze.sluices.get(cellKey(x, y));
+    if (sluiceThere && sluiceThere !== directionName) return false;
+  }
   if (!state.maze.walls[y][x]) return true;
   return gateAt(state.maze, x, y) !== null && state.openGates.has(cellKey(x, y));
 }
@@ -61,7 +68,7 @@ function tryStep(directionName) {
       state.openGates.add(cellKey(tx, ty));
       state.keysHeld -= 1;
       state.gateOpenedAt = state.runSeconds;
-      state.floodDist = floodDistanceMap(state.maze, state.openGates); // water pours through too
+      state.floodDist = floodDistanceMap(state.maze, state.openGates, sluicesDirected()); // water pours through too
       const which = state.openGates.size >= state.maze.gates.length ? 'ALL GATES OPEN' : 'SHORTCUT UNLOCKED';
       state.banner = `${which} — the brass gate swings open`;
       state.bannerUntil = state.runSeconds + 3;
@@ -75,8 +82,8 @@ function tryStep(directionName) {
     return false;
   }
   if (!canEnter(tx, ty, directionName)) {
-    const sluice = state.maze.sluices.get(cellKey(tx, ty))
-      || state.maze.sluices.get(cellKey(state.player.cellX, state.player.cellY));
+    const sluice = sluicesDirected() ? (state.maze.sluices.get(cellKey(tx, ty))
+      || state.maze.sluices.get(cellKey(state.player.cellX, state.player.cellY))) : null;
     if (sluice && sluice !== directionName) {
       state.banner = 'One-way sluice — downstream only';
       state.bannerUntil = state.runSeconds + 2.0;
@@ -98,6 +105,11 @@ function tryStep(directionName) {
   state.player.cellY = ty;
   state.player.stepProgress = 0;
   state.player.moving = true;
+  // Every Mirror Warden answers this step with the opposite step.
+  const opposite = { north: 'south', south: 'north', east: 'west', west: 'east' }[directionName];
+  for (const warden of state.wardens || []) {
+    if (warden.type === 'mirror') warden.mirrorQueue.push(opposite);
+  }
   state.steps += 1;
   state.floorSteps += 1;
   sound.step();
@@ -122,9 +134,12 @@ function onArriveCell() {
     && state.maze.shardCells.some((c) => c.x === cellX && c.y === cellY)) {
     state.shardsTaken.add(here);
     state.shardsCollected += 1;
-    state.floorSeconds = Math.max(0, state.floorSeconds - SCORE.shardTimeRefundSeconds);
+    const rush = state.floorSpec.modifier.id === 'rush';
+    const refund = rush ? SCORE.shardTimeRefundSeconds * 2 : SCORE.shardTimeRefundSeconds;
+    state.floorSeconds = Math.max(0, state.floorSeconds - refund);
+    if (rush) state.compass += 1;
     const value = SCORE.shard * (state.floorSpec.modifier.id === 'fog' ? 2 : 1);
-    state.banner = `◆ SUN SHARD ${state.shardsTaken.size}/3 — +${value} score, -${SCORE.shardTimeRefundSeconds}s`;
+    state.banner = `◆ SUN SHARD ${state.shardsTaken.size}/3 — +${value} score, -${refund}s${rush ? ', compass +1' : ''}`;
     state.bannerUntil = state.runSeconds + 2.6;
     sound.shard();
     announce('Sun shard collected');
@@ -244,7 +259,7 @@ function queuePathTo(cell) {
     cell,
     state.keysHeld > 0 ? true : state.openGates,
     (x, y) => isFlooded(state, x, y) && state.planks <= 0,
-    true,
+    sluicesDirected(),
   );
   if (!path || path.length < 2) return;
   state.moveQueue = path.slice(1);
@@ -346,7 +361,7 @@ function chooseMode(kind) {
   state = createRun(baseSeed, runKind, false);
   state.muted = muted;
   state.banner = kind === 'campaign'
-    ? 'Campaign — 12 floors, 3 worlds. Map them all.'
+    ? 'Campaign — 24 floors, 4 worlds, 8 named rules. Map them all.'
     : kind === 'endless'
       ? `Endless Survey seed ${baseSeed} — how deep can you map?`
       : `Daily Survey ${dailySeed} — three floors, same maze for everyone`;
@@ -372,6 +387,7 @@ attachInput(canvas, {
       const used = useSelectedTool(state);
       if (used && tool === 'chalk') sound.chalk();
       if (used && tool === 'compass') sound.compass();
+      if (used && tool === 'tidebell') sound.tideBell();
     }
   },
   toolCycled: () => cycleTool(state),
@@ -382,6 +398,7 @@ attachInput(canvas, {
     if (tool === 'bridge') sound.plank();
     if (tool === 'chalk') sound.chalk();
     if (tool === 'compass') sound.compass();
+    if (tool === 'tidebell') sound.tideBell();
   },
   restart: restartRun,
   pauseToggled: () => {

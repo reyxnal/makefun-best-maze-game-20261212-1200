@@ -2,9 +2,10 @@
 // is exactly a breadth-first distance. A wrong turn costs the seconds the water gains.
 import { bfsDistances, cellKey } from './maze.js';
 
-export function floodDistanceMap(maze, openGates) {
-  // The water obeys one-way sluices too: it pours downstream, never back up.
-  return bfsDistances(maze, maze.start, openGates, true);
+export function floodDistanceMap(maze, openGates, directed = true) {
+  // The water obeys one-way sluices too: it pours downstream, never back up —
+  // unless the Frozen sluices rule has frozen every arrow open.
+  return bfsDistances(maze, maze.start, openGates, directed);
 }
 
 // How far (in corridor cells) the water has reached after `floorSeconds` on this floor.

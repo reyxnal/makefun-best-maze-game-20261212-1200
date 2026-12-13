@@ -82,7 +82,9 @@ export function drawMinimap(ctx, state, x, y, width, height, nowSeconds) {
   }
   // Wardens the survey has revealed: purple pins, so a chase is never a surprise.
   for (const warden of state.wardens || []) {
-    if (!state.explored.has(cellKey(warden.cellX, warden.cellY))) continue;
+    // Bell toll rule: the tolling pins every warden on the survey map.
+    if (state.floorSpec.modifier.id !== 'toll'
+      && !state.explored.has(cellKey(warden.cellX, warden.cellY))) continue;
     ctx.fillStyle = warden.mode === 'chase' ? PALETTE.danger : '#5b3a8e';
     ctx.beginPath();
     ctx.arc(originX + (warden.renderX + 0.5) * cell, originY + (warden.renderY + 0.5) * cell,

@@ -232,8 +232,11 @@ export function generateMaze(floorSpec, seed) {
       return Math.abs(sx - candidate.x) + Math.abs(sy - candidate.y) < 8;
     })) continue;
     maze.sluices.set(cellKey(candidate.x, candidate.y), candidate.dir);
-    // A sluice that seals the exit (directed, gates locked) is taken back out.
-    const reachable = bfsDistances(maze, start, false, true).has(cellKey(exit.x, exit.y));
+    // A sluice that seals the exit or any brass key (directed, gates locked)
+    // is taken back out: a one-way channel must never strand a required detour.
+    const directed = bfsDistances(maze, start, false, true);
+    const reachable = directed.has(cellKey(exit.x, exit.y))
+      && keyCells.every((key) => directed.has(cellKey(key.x, key.y)));
     if (!reachable) maze.sluices.delete(cellKey(candidate.x, candidate.y));
   }
   const openCells = [];

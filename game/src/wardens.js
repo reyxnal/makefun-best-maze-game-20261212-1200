@@ -1,7 +1,8 @@
-// Archive wardens: three hunters with readable vision cones. The Ink Warden is slow
-// with short sight, the Tide Warden is quick and quicker still on wet corridors, and
-// the Bell Warden walks a fixed patrol route and rings its bell the moment it sees
-// you. Spotted means chased; caught means a heart, ten seconds and a hundred score.
+// Archive wardens: four hunters with readable vision cones. The Ink Warden is slow
+// with short sight, the Tide Warden is quick and quicker still on wet corridors, the
+// Bell Warden walks a fixed patrol route and rings its bell the moment it sees you,
+// and the Mirror Warden steps opposite to every step you take. Spotted means chased;
+// caught means a heart, ten seconds and a hundred score.
 import { DIRECTIONS } from './config.js';
 import { bfsDistances, bfsPath, cellKey, isWall } from './maze.js';
 import { isFlooded } from './flood.js';
@@ -22,6 +23,11 @@ export const WARDEN_TYPES = {
     label: 'Bell Warden', short: 'BELL', colour: '#8a5a10', trim: '#ffd97a',
     stepSeconds: 0.37, vision: 5,
     note: 'fixed patrol, rings on sight',
+  },
+  mirror: {
+    label: 'Mirror Warden', short: 'MIRROR', colour: '#3d6a72', trim: '#eafcff',
+    stepSeconds: 0.30, vision: 4,
+    note: 'steps opposite to your steps',
   },
 };
 
@@ -79,6 +85,7 @@ export function spawnWardens(state) {
       waypointIndex: index % 4,
       waypoints: type === 'bell' ? patrolWaypoints(state) : null,
       waitSeconds: index * 0.7,
+      mirrorQueue: [],
       alertUntil: 0,
     };
   });
@@ -99,6 +106,7 @@ export function resetWardensToSpawn(state) {
     warden.path = [];
     warden.target = null;
     warden.waitSeconds = 1.2;
+    warden.mirrorQueue = [];
   }
 }
 
@@ -177,7 +185,8 @@ export function updateWardens(state, dt, hooks) {
     const spec = WARDEN_TYPES[warden.type];
     if (warden.moving) {
       const wet = isFlooded(state, warden.cellX, warden.cellY);
-      const stepSeconds = wet && spec.wetStepSeconds ? spec.wetStepSeconds : spec.stepSeconds;
+      const tollFactor = state.floorSpec.modifier.id === 'toll' ? 0.85 : 1;
+      const stepSeconds = (wet && spec.wetStepSeconds ? spec.wetStepSeconds : spec.stepSeconds) * tollFactor;
       warden.stepProgress = Math.min(1, warden.stepProgress + dt / stepSeconds);
       const t = warden.stepProgress;
       const eased = t * t * (3 - 2 * t);
@@ -202,7 +211,19 @@ export function updateWardens(state, dt, hooks) {
           planPath(state, warden, { x: state.player.cellX, y: state.player.cellY });
         }
       }
-      if (warden.mode === 'patrol' && warden.path.length === 0) {
+      if (warden.type === 'mirror' && warden.mode === 'patrol'
+        && warden.mirrorQueue && warden.mirrorQueue.length > 0) {
+        // The Mirror Warden answers your steps with opposite steps of its own.
+        const mirrored = warden.mirrorQueue.shift();
+        const dir = DIRECTIONS.find((d) => d.name === mirrored);
+        const nx = warden.cellX + dir.dx;
+        const ny = warden.cellY + dir.dy;
+        if (!isWall(state.maze, nx, ny)) {
+          warden.path = [{ x: nx, y: ny }];
+        } else {
+          warden.waitSeconds = 0.12;
+        }
+      } else if (warden.mode === 'patrol' && warden.path.length === 0) {
         planPath(state, warden, choosePatrolTarget(state, warden));
         if (warden.path.length === 0) warden.waitSeconds = 0.8;
       }

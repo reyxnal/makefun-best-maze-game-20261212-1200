@@ -24,6 +24,7 @@ export function attachInput(canvas, handlers) {
     if (event.code === 'Digit1') handlers.toolChosen('bridge');
     else if (event.code === 'Digit2') handlers.toolChosen('chalk');
     else if (event.code === 'Digit3') handlers.toolChosen('compass');
+    else if (event.code === 'Digit4') handlers.toolChosen('tidebell');
     else if (event.code === 'KeyQ') handlers.toolCycled();
     else if (event.code === 'KeyE' || event.code === 'Space') { event.preventDefault(); handlers.toolUsed(); }
     else if (event.code === 'KeyR') handlers.restart();

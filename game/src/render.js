@@ -107,17 +107,17 @@ function drawCorridorCell(ctx, state, geometry, x, y, now) {
   }
   if (state.bridges.has(cellKey(x, y))) drawBridgePlanks(ctx, px, py, cell);
   const sluice = state.maze.sluices?.get(cellKey(x, y));
-  if (sluice) drawSluiceArrow(ctx, px, py, cell, sluice);
+  if (sluice) drawSluiceArrow(ctx, px, py, cell, sluice, state.floorSpec.modifier.id === 'frozen');
 }
 
 // One-way sluice: a blue channel arrow — pass downstream only, never back up.
-function drawSluiceArrow(ctx, px, py, cell, direction) {
+function drawSluiceArrow(ctx, px, py, cell, direction, frozen = false) {
   const angles = { north: -Math.PI / 2, east: 0, south: Math.PI / 2, west: Math.PI };
   const angle = angles[direction] ?? 0;
   ctx.save();
   ctx.translate(px + cell / 2, py + cell / 2);
   ctx.rotate(angle);
-  ctx.fillStyle = 'rgba(29,127,168,0.85)';
+  ctx.fillStyle = frozen ? 'rgba(191,233,245,0.95)' : 'rgba(29,127,168,0.85)';
   ctx.beginPath();
   ctx.moveTo(-cell * 0.34, -cell * 0.16);
   ctx.lineTo(cell * 0.10, -cell * 0.16);
@@ -466,7 +466,7 @@ function drawWardens(ctx, state, geometry, now) {
     ctx.ellipse(px, py + cell * 0.44, cell * 0.36, cell * 0.13, 0, 0, Math.PI * 2);
     ctx.fill();
     const top = py - bob;
-    // Three silhouettes, readable at a glance: Ink tall and thin with a quill,
+    // Four silhouettes, readable at a glance: Ink tall and thin with a quill,
     // Tide broad with a fin crest and wave hem, Bell round under a wide brim.
     const bodyShade = ctx.createLinearGradient(px - cell * 0.4, top, px + cell * 0.4, top);
     bodyShade.addColorStop(0, spec.colour);
@@ -513,6 +513,30 @@ function drawWardens(ctx, state, geometry, now) {
       ctx.quadraticCurveTo(px + cell * 0.10, top - cell * 0.50, px + cell * 0.14, top - cell * 0.40);
       ctx.closePath();
       ctx.fill();
+    } else if (warden.type === 'mirror') {
+      // Mirror: a tall silver oval in a dark frame, your own face looking back.
+      ctx.fillStyle = '#22333a';
+      ctx.beginPath();
+      ctx.ellipse(px, top + cell * 0.02, cell * 0.34, cell * 0.58, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const glass = ctx.createLinearGradient(px - cell * 0.3, top - cell * 0.5, px + cell * 0.3, top + cell * 0.5);
+      glass.addColorStop(0, '#eafcff');
+      glass.addColorStop(0.55, '#9fc6cf');
+      glass.addColorStop(1, '#4d7d88');
+      ctx.fillStyle = glass;
+      ctx.beginPath();
+      ctx.ellipse(px, top + cell * 0.02, cell * 0.26, cell * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = Math.max(2, cell * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(px - cell * 0.16, top + cell * 0.30);
+      ctx.lineTo(px + cell * 0.10, top - cell * 0.34);
+      ctx.stroke();
+      // Little feet under the frame, so it walks rather than floats.
+      ctx.fillStyle = '#22333a';
+      ctx.fillRect(px - cell * 0.20, top + cell * 0.56, cell * 0.13, cell * 0.12);
+      ctx.fillRect(px + cell * 0.07, top + cell * 0.56, cell * 0.13, cell * 0.12);
     } else {
       // Bell: round body, wide brass brim.
       ctx.beginPath();
@@ -782,12 +806,12 @@ function drawMenuOverlay(ctx, state) {
   ctx.fillText('FLOODLINE CARTOGRAPHER', VIEW.width / 2, 178);
   ctx.fillStyle = PALETTE.goldBright;
   ctx.font = '900 24px Verdana, sans-serif';
-  ctx.fillText('12 FLOORS · 3 WORLDS · 36 SHARDS · 3 WARDEN TYPES', VIEW.width / 2, 222);
+  ctx.fillText('24 FLOORS \u00b7 4 WORLDS \u00b7 72 SHARDS \u00b7 4 WARDEN TYPES \u00b7 6 TOOLS', VIEW.width / 2, 222);
   ctx.fillStyle = 'rgba(246,236,210,0.92)';
   ctx.font = '700 19px Verdana, sans-serif';
   ctx.fillText('Map the drowning archive before the water — or its wardens — catch you', VIEW.width / 2, 258);
   const rows = [
-    ['[C]  CAMPAIGN', '12 floors · 3 worlds · wardens, sluices, second gate'],
+    ['[C]  CAMPAIGN', '24 floors \u00b7 4 worlds \u00b7 8 named rules \u00b7 wardens, sluices, gates'],
     ['[N]  ENDLESS SURVEY', `seed ${state.baseSeed} — any seed, depths forever (?seed=12345)`],
     ['[Y]  DAILY SURVEY', '3 floors seeded by today — same maze for everyone'],
   ];
@@ -833,17 +857,19 @@ function drawFinishOverlay(ctx, state) {
     `◆ ${state.shardsCollected} shards · ${state.keysCollected} keys · ${state.wardenCatches} warden catches`,
     VIEW.width / 2, y + 100,
   );
-  // Twelve floor rows in two columns of six, so the whole campaign reads at once.
+  // Twenty-four floor rows in three columns of eight, so the whole campaign
+  // reads at once on the summary sheet.
   ctx.textAlign = 'left';
+  const perColumn = Math.ceil(state.floorResults.length / 3) || 1;
   state.floorResults.forEach((r, index) => {
-    const column = Math.floor(index / 6);
-    const row = index % 6;
-    const rx = x + 44 + column * 430;
-    const ry = y + 148 + row * 44;
-    ctx.font = '900 19px Verdana, sans-serif';
-    ctx.fillText(`Floor ${r.floor} ${r.name}`, rx, ry);
-    ctx.font = '700 16.5px Verdana, sans-serif';
-    ctx.fillText(`${r.mappedPercent}% · ${formatClock(r.seconds)} · ${r.steps} steps · ◆${r.shards} · ${r.score}`, rx, ry + 22);
+    const column = Math.floor(index / perColumn);
+    const row = index % perColumn;
+    const rx = x + 36 + column * 288;
+    const ry = y + 140 + row * 36;
+    ctx.font = '900 15.5px Verdana, sans-serif';
+    ctx.fillText(`F${r.floor} ${r.name}`, rx, ry);
+    ctx.font = '700 13.5px Verdana, sans-serif';
+    ctx.fillText(`${r.mappedPercent}% \u00b7 ${formatClock(r.seconds)} \u00b7 ${r.steps} st \u00b7 \u25c6${r.shards} \u00b7 ${r.score}`, rx, ry + 18);
   });
   ctx.textAlign = 'center';
   ctx.font = '900 30px Verdana, sans-serif';
@@ -864,14 +890,13 @@ function drawModeOverlay(ctx, state) {
     overlayPanel(ctx, 'HOW TO SURVEY', [
       'WASD / arrows / click — move (click pathfinds)',
       'Flood creeps from IN along corridors. Do not get wet.',
-      '[1] Bridge plank: step into water to lay it',
-      '[2] Chalk: E marks a junction arrow',
-      '[3] Compass: E inks the exit route (-40)',
-      'Brass KEYs open locked shortcut gates (two on deep floors)',
-      'Wardens hunt by vision cone — Ink slow, Tide fast on wet stone,',
-      'Bell patrols a fixed route and rings when it sees you',
-      '◆ Sun Shards: +150 score, -5s · oil flasks widen your survey',
-      'Blue sluice arrows are one-way: downstream only',
+      '[1] Bridge plank · [2] Chalk mark · [3] Compass ping (-40)',
+      '[4] Tide bell: reverses every one-way sluice',
+      'Brass KEYs open locked gates (three on the deepest floors)',
+      'Lantern oil widens your survey radius, compass +1',
+      'Wardens: Ink slow, Tide fast on wet stone, Bell patrols,',
+      'Mirror steps opposite to every step you take',
+      '\u25c6 Sun Shards: +150, -5s · 8 named rules rotate per floor',
       'Score = mapped + keys + shards + time + efficient steps',
       'H to close · M mute · R restart',
     ]);
@@ -927,7 +952,7 @@ export function drawGame(ctx, state, nowSeconds) {
   drawFloodVignette(ctx, state);
   drawTopHud(ctx, state);
   drawSidePanel(ctx, state);
-  drawMinimap(ctx, state, 910, 204, 348, 188, nowSeconds);
+  drawMinimap(ctx, state, 910, 208, 348, 178, nowSeconds);
   drawBanner(ctx, state);
   drawControlsHint(ctx);
   drawModeOverlay(ctx, state);

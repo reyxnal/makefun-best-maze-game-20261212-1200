@@ -1,4 +1,4 @@
-// Run state: twelve campaign floors in three worlds (or endless seeded depths, or a
+// Run state: twenty-four campaign floors in four worlds (or endless seeded depths, or a
 // three-floor daily chain), one cartographer, wardens on patrol, and a score that
 // counts mapped cells, keys, Sun Shards, oil, efficient steps and time — and
 // subtracts every soaking, warden catch and compass ping.
@@ -14,7 +14,7 @@ export function formatClock(totalSeconds) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-// runKind: 'campaign' (12 floors), 'endless' (seeded depths forever), 'daily'
+// runKind: 'campaign' (24 floors), 'endless' (seeded depths forever), 'daily'
 // (3 floors seeded by the date). The menu picks; URL params can preselect.
 export function createRun(baseSeed, runKind = 'campaign', startInMenu = false) {
   const state = {
@@ -53,7 +53,7 @@ export function createRun(baseSeed, runKind = 'campaign', startInMenu = false) {
 
 // Daily floors borrow mid/late campaign depths so the date seed still bites.
 export function specForFloor(state, floorIndex) {
-  if (state.runKind === 'daily') return floorSpec([3, 6, 9][Math.min(floorIndex, 2)]);
+  if (state.runKind === 'daily') return floorSpec([5, 11, 17][Math.min(floorIndex, 2)]);
   return floorSpec(floorIndex);
 }
 
@@ -94,11 +94,14 @@ export function startFloor(state, floorIndex) {
   state.planks = spec.planks;
   state.chalk = spec.chalk;
   state.compass = spec.compass;
+  state.tideBells = spec.tideBells;
+  state.sluicesReversed = false;
+  state.mirrorQueue = [];
   state.compassPath = null;
   state.compassUntil = 0;
   state.floorSeconds = 0;
   state.floorSteps = 0;
-  state.floodDist = floodDistanceMap(state.maze, state.openGates);
+  state.floodDist = floodDistanceMap(state.maze, state.openGates, spec.modifier.id !== 'frozen');
   state.floodLevel = floodReach(spec, 0);
   state.moveQueue = [];
   state.heldDirection = null;
@@ -107,7 +110,7 @@ export function startFloor(state, floorIndex) {
 }
 
 export function exploreRadius(state) {
-  const fogPenalty = state.floorSpec.modifier.id === 'fog' ? 1 : 0;
+  const fogPenalty = ['fog', 'dark'].includes(state.floorSpec.modifier.id) ? 1 : 0;
   return Math.max(2, PLAYER.exploreRadius - fogPenalty + state.lanternBonus);
 }
 
@@ -131,9 +134,15 @@ export function mappedFraction(state) {
   return state.maze.openCells.length === 0 ? 0 : mapped / state.maze.openCells.length;
 }
 
+// Dark stacks pay double per mapped cell: the rule that shrinks your light
+// is the rule that makes every inked corridor worth more.
+export function mappedCellValue(state) {
+  return SCORE.perMappedCell * (state.floorSpec.modifier.id === 'dark' ? 2 : 1);
+}
+
 export function currentScore(state) {
   const mappedCells = Math.round(mappedFraction(state) * state.maze.openCells.length);
-  return Math.max(0, state.bankedScore + mappedCells * SCORE.perMappedCell - state.penaltyScore);
+  return Math.max(0, state.bankedScore + mappedCells * mappedCellValue(state) - state.penaltyScore);
 }
 
 // Bank a cleared floor: clear bonus, time under par, steps near the optimal route,
@@ -143,7 +152,7 @@ export function bankFloorScore(state) {
   const timeBonus = Math.max(0, Math.round(state.floorSpec.parSeconds - state.floorSeconds)) * SCORE.timeBonusPerSecond;
   const stepBonus = Math.max(0, state.maze.optimalSteps * 2 - state.floorSteps) * SCORE.efficientStepBonus;
   const shardValue = SCORE.shard * (state.floorSpec.modifier.id === 'fog' ? 2 : 1);
-  const floorTotal = mappedCells * SCORE.perMappedCell + SCORE.floorClear + timeBonus + stepBonus
+  const floorTotal = mappedCells * mappedCellValue(state) + SCORE.floorClear + timeBonus + stepBonus
     + state.keysTaken.size * SCORE.key
     + state.shardsTaken.size * shardValue
     + state.oilTaken.size * SCORE.oil;
@@ -163,12 +172,12 @@ export function bankFloorScore(state) {
 export function runGrade(state) {
   const score = currentScore(state);
   if (state.runKind === 'endless') {
-    if (state.floorIndex >= 11) return 'S — Master Cartographer';
-    if (state.floorIndex >= 8) return 'A — Floodline Surveyor';
-    if (state.floorIndex >= 5) return 'B — Archive Mapper';
+    if (state.floorIndex >= 23) return 'S — Master Cartographer';
+    if (state.floorIndex >= 16) return 'A — Floodline Surveyor';
+    if (state.floorIndex >= 10) return 'B — Archive Mapper';
     return 'C — Damp Apprentice';
   }
-  const perFloor = state.totalFloors === DAILY_FLOORS ? 1150 : 1080;
+  const perFloor = state.totalFloors === DAILY_FLOORS ? 1350 : 1250;
   if (score >= perFloor * state.totalFloors) return 'S — Master Cartographer';
   if (score >= perFloor * state.totalFloors * 0.78) return 'A — Floodline Surveyor';
   if (score >= perFloor * state.totalFloors * 0.58) return 'B — Archive Mapper';
